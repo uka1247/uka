@@ -18,7 +18,7 @@ st.set_page_config(
     page_icon="⚖️"
 )
 
-# 💅 カスタムCSS（シンプルでモダンなデザイン）
+# 💅 カスタムCSS
 st.markdown("""
     <style>
         /* ベース設定 */
@@ -84,7 +84,7 @@ st.markdown("""
             margin-bottom: 8px;
         }
 
-        /* 引用リンク */
+        /* 本文中の引用番号 */
         .citation-link {
             color: #7C3AED !important;
             font-size: 0.9em;
@@ -159,7 +159,7 @@ st.markdown(
 
 
 # =========================
-# トピック例（チップススタイル）
+# トピック例
 # =========================
 
 st.markdown(
@@ -208,6 +208,7 @@ cards_html = (
 )
 
 for t in random_topics:
+
     safe_t = t.replace("'", "\\'")
 
     cards_html += f"""
@@ -255,7 +256,10 @@ def _get(obj, key, default=None):
     return getattr(obj, key, default)
 
 
-# URLの形式を確認
+# =========================
+# URLの確認
+# =========================
+
 def valid_url(url):
 
     return (
@@ -264,7 +268,10 @@ def valid_url(url):
     )
 
 
+# =========================
 # URLの重複を削除
+# =========================
+
 def unique_sources(items):
 
     seen = set()
@@ -354,7 +361,47 @@ def extract_url_citations(resp):
 
 
 # =========================
-# 本文中に引用リンクを挿入
+# 本文中のURLを削除
+# =========================
+
+def strip_inline_urls(text):
+
+    # 以下のようなURL表記を削除する
+    # ([example.com](https://example.com))
+    # [example.com](https://example.com)
+    # https://example.com
+
+    pattern = re.compile(
+        r"\(\s*\[[^\]\n]+\]\(https?://[^\s()<>]+\)\s*\)"
+        r"|\[[^\]\n]+\]\(https?://[^\s()<>]+\)"
+        r"|<?https?://[^\s<>\[\]()、。！？「」『』]+>?"
+    )
+
+    removed_spans = list(pattern.finditer(text))
+
+    cleaned_text = pattern.sub("", text)
+
+    # URL削除後の引用位置を再計算
+    def remap_index(index):
+
+        index = max(0, min(index, len(text)))
+
+        removed_length = sum(
+            max(
+                0,
+                min(index, match.end()) - match.start()
+            )
+            for match in removed_spans
+            if match.start() < index
+        )
+
+        return index - removed_length
+
+    return cleaned_text, remap_index
+
+
+# =========================
+# 本文中に引用番号のみを表示
 # =========================
 
 def render_cited_text(resp, citations):
@@ -376,9 +423,15 @@ def render_cited_text(resp, citations):
             if _get(part, "type") != "output_text":
                 continue
 
-            text = _get(part, "text", "") or ""
+            original_text = _get(part, "text", "") or ""
+
             annotations = (
                 _get(part, "annotations", []) or []
+            )
+
+            # 本文中の長いURLを削除
+            text, remap_index = strip_inline_urls(
+                original_text
             )
 
             insertions = {}
@@ -398,10 +451,20 @@ def render_cited_text(resp, citations):
                 if not isinstance(end_index, int):
                     continue
 
+                # URL削除後の引用位置に変換
+                end_index = remap_index(end_index)
+
                 end_index = max(
                     0,
                     min(end_index, len(text))
                 )
+
+                # 引用番号の直前の余分な空白を調整
+                while (
+                    end_index > 0
+                    and text[end_index - 1] in " \t"
+                ):
+                    end_index -= 1
 
                 number = url_numbers[url]
 
@@ -410,6 +473,7 @@ def render_cited_text(resp, citations):
                     quote=True
                 )
 
+                # 本文には引用番号のみを表示
                 link = (
                     f'<a class="citation-link" '
                     f'href="{safe_url}" '
@@ -421,20 +485,26 @@ def render_cited_text(resp, citations):
                 if end_index not in insertions:
                     insertions[end_index] = []
 
+                # 同じ位置の引用番号の重複を防止
                 if link not in insertions[end_index]:
+
                     insertions[end_index].append(link)
 
-            # 本文と引用リンクを組み立てる
+            # 本文と引用番号を組み立てる
             cursor = 0
             result = []
 
             for position in sorted(insertions):
 
                 result.append(
-                    html.escape(text[cursor:position])
+                    html.escape(
+                        text[cursor:position]
+                    )
                 )
 
-                result.extend(insertions[position])
+                result.extend(
+                    insertions[position]
+                )
 
                 cursor = position
 
@@ -442,9 +512,21 @@ def render_cited_text(resp, citations):
                 html.escape(text[cursor:])
             )
 
-            rendered_parts.append(
-                "".join(result).replace("\n", "<br>")
+            rendered = "".join(result)
+
+            # 句読点前の余分な空白を削除
+            rendered = re.sub(
+                r"[ \t]+(?=[、。！？])",
+                "",
+                rendered
             )
+
+            rendered = rendered.replace(
+                "\n",
+                "<br>"
+            )
+
+            rendered_parts.append(rendered)
 
     return "<br>".join(rendered_parts)
 
@@ -494,7 +576,11 @@ def display_sources(sources):
         if not valid_url(url):
             continue
 
-        safe_url = html.escape(url, quote=True)
+        safe_url = html.escape(
+            url,
+            quote=True
+        )
+
         safe_title = html.escape(title)
 
         st.markdown(
@@ -530,7 +616,7 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
 
     with st.spinner("AIが多角的な視点から分析中です..."):
 
-        # 変数を初期化
+        # 変数の初期化
         agree_text = ""
         disagree_text = ""
         extra_text = ""
@@ -673,7 +759,7 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
                 extract_url_citations(extra_resp)
             )
 
-            # 本文中にクリック可能な引用リンクを挿入
+            # 本文のURLを削除し、引用番号のみ表示
             extra_html = render_cited_text(
                 extra_resp,
                 citations
@@ -682,15 +768,19 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
             # 本文が抽出できない場合の予備処理
             if not extra_html and extra_text:
 
-                extra_html = html.escape(
+                clean_text, _ = strip_inline_urls(
                     extra_text
+                )
+
+                extra_html = html.escape(
+                    clean_text
                 ).replace("\n", "<br>")
 
         except openai.APIError as e:
 
             search_error = True
 
-            # 詳細は管理者用ログに記録
+            # 管理者用ログ
             print(
                 "Web search API error:",
                 type(e).__name__,
@@ -797,7 +887,9 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
 
         if citations:
 
-            st.markdown("#### 📚 参考情報源")
+            st.markdown(
+                "#### 📚 参考情報源"
+            )
 
             display_sources(citations)
 
@@ -813,7 +905,9 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
                 "以下はWeb検索で参照された情報源です。"
             )
 
-            display_sources(search_sources[:5])
+            display_sources(
+                search_sources[:5]
+            )
 
         elif extra_text and not search_error:
 
