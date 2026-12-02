@@ -309,10 +309,28 @@ if st.button("✨ 意見を分析する") and user_input.strip() != "":
         else:
             st.warning("⚠️ 補足の生成に失敗しました。")
 
-        # --- 補足の情報源（エビデンス）表示 ---
+       # --- 補足の情報源（エビデンス）表示 ---
         if citations:
-            st.markdown("#### 📚 参考情報源")
+            st.markdown("#### 📚 引用情報源")
+
             for i, c in enumerate(citations, 1):
-                st.markdown(f"{i}. [{c['title']}]({c['url']})")
+                st.markdown(
+                    f"{i}. [{c['title']}]({c['url']})"
+                )
+
+        elif search_sources:
+            st.markdown("#### 🔎 Web検索で参照した情報源")
+            st.caption(
+                "補足文中の個別の引用箇所は確認できませんでした。"
+            )
+
+            for i, c in enumerate(search_sources[:5], 1):
+                st.markdown(
+                    f"{i}. [{c['title']}]({c['url']})"
+                )
+
         else:
-            st.caption("（今回の補足では、Web検索による引用URLが取得できませんでした）")
+            st.warning(
+                "補足情報の出典を取得できませんでした。"
+                "情報の正確性は確認されていません。"
+            )
